@@ -16,7 +16,7 @@ start_charging:
       selector:
         number:
           min: 6
-          max: 32
+          max: 16
           unit_of_measurement: A
 
 stop_charging:
@@ -42,3 +42,24 @@ update_data:
       selector:
         device:
           integration: ampeco_ev_charger
+
+set_max_current:
+  name: Set Max Current
+  description: Dynamically adjust the maximum charging current on the charger.
+  fields:
+    device_id:
+      name: Device ID
+      description: The ID of the EV charger device to update
+      required: true
+      selector:
+        device:
+          integration: ampeco_ev_charger
+    max_current:
+      name: Maximum Current
+      description: Maximum charging current in amperes (defaults to 16 A if omitted)
+      required: false
+      selector:
+        number:
+          min: 6
+          max: 16
+          unit_of_measurement: A

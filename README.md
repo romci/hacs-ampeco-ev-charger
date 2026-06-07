@@ -23,6 +23,7 @@ This integration is currently in development and intended for personal use. It i
 The integration provides several sensors for each charger. Each sensor has a unique entity ID prefixed with `sensor.evse_` followed by the chargepoint ID in lowercase slug format (e.g., `sensor.evse_abcxyz_charging_current`). This ensures that when multiple chargers are added, their entity IDs won't conflict.
 
 Available sensors include:
+
 - **Status**: Current status of the charger (`sensor.evse_abcxyz_charger_status`)
 - **Charging Session**: Active charging session information with power in kW (`sensor.evse_abcxyz_charging_session`)
 - **Charging Current**: Current charging rate in amperes (`sensor.evse_abcxyz_charging_current`)
@@ -52,15 +53,20 @@ The integration provides services to control your chargers:
 
 - `ampeco_ev_charger.start_charging`: Start a charging session for a specific device
   - Required parameter: `device_id` - The ID of the EV charger device to start
-  - Optional parameter: `max_current` - Maximum charging current in amperes (6-32A)
-
+  - Optional parameter: `max_current` - Maximum charging current in amperes (6-16A)
 - `ampeco_ev_charger.stop_charging`: Stop the current charging session for a specific device
   - Required parameter: `device_id` - The ID of the EV charger device to stop
-
 - `ampeco_ev_charger.update_data`: Manually trigger a data update for a specific device
   - Required parameter: `device_id` - The ID of the EV charger device to update
+- `ampeco_ev_charger.set_max_current`: Dynamically adjust the maximum charging current
+  - Required parameter: `device_id` - The ID of the EV charger device to update
+  - Optional parameter: `max_current` - Maximum charging current in amperes (defaults to 16 A if omitted; uses current charger status when available)
+  - Works while idle or during an active charging session
+  - Companion API fields are read fresh before each PATCH; during an active session, only `max_current_a` is sent unless the API reports the other fields
+  - Skips the PATCH if the target matches the current limit, and enforces a 30 s cooldown between changes while charging (protects against rapid automation calls)
+  - When idle, missing companion fields use defaults (6 A min charging, keep-awake on)
 
-When multiple chargers are configured, you must specify the `device_id` to target the correct charger. The device ID is different from the entity ID and remains consistent even after our recent entity ID changes.
+When multiple chargers are configured, you must specify the `device_id` to target the correct charger.
 
 ### Finding the Device ID for Service Calls
 
@@ -76,14 +82,16 @@ Note that device IDs are long strings (like `c9d46d418ffe1819e551c5d8c8e7f05e`) 
 ## Installation
 
 ### HACS Installation (Recommended)
+
 1. Add this repository to HACS as a custom repository
-   - Repository: `romci/hacs-ampeco-ev-charger`
-   - Category: `Integration`
+  - Repository: `romci/hacs-ampeco-ev-charger`
+  - Category: `Integration`
 2. Install the integration through HACS
 3. Restart Home Assistant
 4. Add the integration through the HA interface
 
 ### Manual Installation
+
 1. Copy the `custom_components/ampeco_ev_charger` directory to your Home Assistant `custom_components` directory
 2. Restart Home Assistant
 3. Go to Configuration > Integrations
@@ -93,6 +101,7 @@ Note that device IDs are long strings (like `c9d46d418ffe1819e551c5d8c8e7f05e`) 
 ## Configuration
 
 You will need:
+
 - Your ChargePoint ID
 - Authentication Token
 - API Host (optional, defaults to standard endpoint)
@@ -100,6 +109,7 @@ You will need:
 Unfortunately, AMPECO leaves it up to every vendor to implement their own login-flows, so sniffing out Authentication Token from your mobile app is currently both, the only possible way for a general-authentication flow, and hugely impractical.
 
 ### Finding Your Authentication Token
+
 1. Use your browser's developer tools or a mobile proxy like Charles
 2. Monitor network traffic while using your charger's mobile app
 3. Look for API requests to the AMPECO backend
@@ -108,21 +118,25 @@ Unfortunately, AMPECO leaves it up to every vendor to implement their own login-
 ## Advanced Features
 
 ### Adaptive Polling
+
 The integration implements an adaptive polling strategy:
+
 - 30-second intervals during active charging
 - 5-minute intervals when idle
 - Automatic adjustment based on charging state
 - Exponential backoff on errors
 
 ### Diagnostic Information
+
 The integration provides diagnostic information through:
+
 - Polling interval sensor with charging state
 - Detailed error logging
 - Retry count and timing information
 
 ## Development Status
 
-This integration is under active development. Features and APIs may change without notice. Partially based off of AMPECO API documentation, particularly the "Driver App" sections: https://developers.ampeco.com/docs/overview
+This integration is under active development. Features and APIs may change without notice. Partially based off of AMPECO API documentation, particularly the "Driver App" sections: [https://developers.ampeco.com/docs/overview](https://developers.ampeco.com/docs/overview)
 
 ## Contributing
 

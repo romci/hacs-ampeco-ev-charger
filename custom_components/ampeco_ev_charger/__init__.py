@@ -20,6 +20,9 @@ from .const import (
     SCAN_INTERVAL,
     SERVICE_START_CHARGING,
     SERVICE_STOP_CHARGING,
+    SERVICE_SET_MAX_CURRENT,
+    MIN_CURRENT_A,
+    MAX_CURRENT_A,
 )
 from .coordinator import EVChargerDataUpdateCoordinator
 from .exceptions import AlreadyChargingError
@@ -30,11 +33,23 @@ PLATFORMS: list[Platform] = [
 
 _LOGGER = logging.getLogger(__name__)
 
+_OPTIONAL_MAX_CURRENT = vol.Any(
+    None,
+    vol.All(vol.Coerce(int), vol.Range(min=MIN_CURRENT_A, max=MAX_CURRENT_A)),
+)
+
 # Schema for service data, including device_id for direct service calls
 SERVICE_DATA_SCHEMA = vol.Schema(
     {
         vol.Optional("device_id"): cv.string,
-        vol.Optional("max_current"): vol.All(vol.Coerce(int), vol.Range(min=6, max=32)),
+        vol.Optional("max_current"): _OPTIONAL_MAX_CURRENT,
+    }
+)
+
+SET_MAX_CURRENT_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): cv.string,
+        vol.Optional("max_current"): _OPTIONAL_MAX_CURRENT,
     }
 )
 
@@ -308,6 +323,53 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.error("Failed to update device status: %s", err)
             raise
 
+    async def handle_set_max_current(call: ServiceCall) -> None:
+        """Handle the set max current service call."""
+        _LOGGER.debug("Set max current service called with: %s", call.data)
+
+        device_id = call.data.get("device_id")
+        if not device_id:
+            _LOGGER.error("No device_id provided in service call")
+            raise ValueError("No device_id provided in service call data")
+
+        device_registry = dr.async_get(hass)
+        device = device_registry.async_get(device_id)
+
+        if not device:
+            _LOGGER.error("Device %s not found", device_id)
+            raise ValueError(f"Device {device_id} not found")
+
+        device_belongs_to_integration = any(
+            domain == DOMAIN for domain, _ in device.identifiers
+        )
+        if not device_belongs_to_integration:
+            _LOGGER.error("Device %s is not an AMPECO EV Charger", device_id)
+            raise ValueError(f"Device {device_id} is not an AMPECO EV Charger")
+
+        coordinator = None
+        for entry_id in device.config_entries:
+            if entry_id in hass.data.get(DOMAIN, {}):
+                coordinator = hass.data[DOMAIN][entry_id]
+                break
+
+        if not coordinator:
+            _LOGGER.error(
+                "Failed to find coordinator for device %s. No matching entry in hass.data[DOMAIN]",
+                device_id,
+            )
+            raise ValueError(
+                f"Failed to get controller for device {device_id}: No matching entry found"
+            )
+
+        max_current = call.data.get("max_current")
+        _LOGGER.debug("Setting max current: %s", max_current or "from status/defaults")
+
+        try:
+            await coordinator.set_max_current(max_current)
+        except Exception as err:
+            _LOGGER.error("Failed to set max current: %s", err)
+            raise
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_CHARGING,
@@ -329,6 +391,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         schema=SERVICE_DATA_SCHEMA,
     )
 
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_MAX_CURRENT,
+        handle_set_max_current,
+        schema=SET_MAX_CURRENT_SCHEMA,
+    )
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     return True
@@ -346,6 +415,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 SERVICE_START_CHARGING,
                 SERVICE_STOP_CHARGING,
                 "update_data",
+                SERVICE_SET_MAX_CURRENT,
             ]:
                 if hass.services.has_service(DOMAIN, service):
                     hass.services.async_remove(DOMAIN, service)

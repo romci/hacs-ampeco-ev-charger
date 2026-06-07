@@ -3,17 +3,29 @@
 from datetime import timedelta, datetime
 import logging
 import asyncio
+import time
 from typing import Any, Optional
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import DOMAIN, SCAN_INTERVAL, DEFAULT_TIMEOUT, IDLE_SCAN_INTERVAL
+from .const import (
+    DOMAIN,
+    SCAN_INTERVAL,
+    DEFAULT_TIMEOUT,
+    IDLE_SCAN_INTERVAL,
+    DEFAULT_MAX_CURRENT_A,
+    DEFAULT_MIN_CHARGING_CURRENT,
+    DEFAULT_ENABLE_KEEP_AWAKE,
+    MIN_CURRENT_A,
+    MAX_CURRENT_A,
+    SET_MAX_CURRENT_ACTIVE_SESSION_COOLDOWN,
+)
 from .api_client import EVChargerApiClient
 from .retry import AdaptivePollingStrategy
 from .exceptions import AuthenticationError, NoActiveSessionError, AlreadyChargingError
@@ -47,6 +59,8 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
         self._active_session_task: asyncio.Task | None = None
         self._active_session_interval = timedelta(seconds=30)
         self._active_session_running = False
+        self._set_max_current_lock = asyncio.Lock()
+        self._last_set_max_current_at: float | None = None
 
     def _create_client(self, hass: HomeAssistant, config_entry) -> EVChargerApiClient:
         """Create API client instance."""
@@ -112,7 +126,7 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
 
         Args:
             evse_id: The ID of the EVSE to start charging
-            max_current: Optional maximum charging current in amperes (6-32A)
+            max_current: Optional maximum charging current in amperes (6-16A)
         """
         _LOGGER.debug(
             f"Starting charging with EVSE ID: {evse_id}, max current: {max_current or 'default'}"
@@ -151,6 +165,80 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
             self._stop_active_session_polling()
             # Re-raise the error for the service call handler
             raise
+
+    async def set_max_current(self, max_current: int | None = None) -> dict[str, Any]:
+        """Set maximum charging current on the charge point."""
+        async with self._set_max_current_lock:
+            charger_status = await self.api_client.get_charger_status()
+            status = charger_status.get("data", {})
+            active_session = await self.api_client.get_active_session()
+            has_active_session = bool(active_session.get("session"))
+
+            if max_current is not None:
+                target = max_current
+            elif status.get("max_current_a") is not None:
+                target = int(status["max_current_a"])
+            else:
+                target = DEFAULT_MAX_CURRENT_A
+
+            min_allowed = MIN_CURRENT_A
+            max_allowed = MAX_CURRENT_A
+
+            if target < min_allowed or target > max_allowed:
+                raise HomeAssistantError(
+                    f"Max current {target} A is outside allowed range "
+                    f"({min_allowed}–{max_allowed} A)"
+                )
+
+            current = status.get("max_current_a")
+            if current is not None and int(current) == target:
+                _LOGGER.debug(
+                    "Max current already %s A, skipping PATCH", target
+                )
+                return {}
+
+            if has_active_session and self._last_set_max_current_at is not None:
+                elapsed = time.monotonic() - self._last_set_max_current_at
+                cooldown = SET_MAX_CURRENT_ACTIVE_SESSION_COOLDOWN.total_seconds()
+                if elapsed < cooldown:
+                    _LOGGER.info(
+                        "Skipping set_max_current to %s A during active session "
+                        "(cooldown, %.0fs remaining)",
+                        target,
+                        cooldown - elapsed,
+                    )
+                    return {}
+
+            min_charging_current: int | None = None
+            enable_keep_awake: bool | None = None
+
+            if status.get("min_charging_current") is not None:
+                min_charging_current = int(status["min_charging_current"])
+            elif not has_active_session:
+                min_charging_current = DEFAULT_MIN_CHARGING_CURRENT
+
+            if status.get("enable_keep_awake") is not None:
+                enable_keep_awake = bool(status["enable_keep_awake"])
+            elif not has_active_session:
+                enable_keep_awake = DEFAULT_ENABLE_KEEP_AWAKE
+
+            _LOGGER.debug(
+                "Setting max current to %s A (active_session=%s, min_charging_current=%s, "
+                "enable_keep_awake=%s)",
+                target,
+                has_active_session,
+                min_charging_current,
+                enable_keep_awake,
+            )
+
+            result = await self.api_client.set_max_current(
+                target,
+                min_charging_current=min_charging_current,
+                enable_keep_awake=enable_keep_awake,
+            )
+            self._last_set_max_current_at = time.monotonic()
+            await self.async_refresh()
+            return result
 
     def _start_active_session_polling(self) -> None:
         """Start the active session polling loop."""

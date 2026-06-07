@@ -83,7 +83,7 @@ class EVChargerApiClient(BaseApiClient):
 
         Args:
             evse_id: The ID of the EVSE to start charging
-            max_current: Optional maximum charging current in amperes (6-32A)
+            max_current: Optional maximum charging current in amperes (6-16A)
         """
         # First check if there's already an active session
         active_session = await self.get_active_session()
@@ -122,6 +122,27 @@ class EVChargerApiClient(BaseApiClient):
                 return session_data
             # If we still can't find a session, re-raise the error
             raise
+
+    async def set_max_current(
+        self,
+        max_current_a: int,
+        *,
+        min_charging_current: int | None = None,
+        enable_keep_awake: bool | None = None,
+    ) -> dict[str, Any]:
+        """Set maximum charging current on the charge point."""
+        payload: dict[str, Any] = {"max_current_a": max_current_a}
+        if min_charging_current is not None:
+            payload["min_charging_current"] = min_charging_current
+        if enable_keep_awake is not None:
+            payload["enable_keep_awake"] = enable_keep_awake
+        _LOGGER.debug("Setting max current with payload: %s", payload)
+        return await self._make_request(
+            "PATCH",
+            f"app/personal/charge-points/{self._chargepoint_id}",
+            headers=self._headers,
+            json_data=payload,
+        )
 
     async def stop_charging(self) -> dict[str, Any]:
         """Stop charging session."""
