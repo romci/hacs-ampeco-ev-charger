@@ -115,6 +115,21 @@ Unfortunately, AMPECO leaves it up to every vendor to implement their own login-
 3. Look for API requests to the AMPECO backend
 4. Extract the Bearer token from the Authorization header
 
+### Replacing Your Authentication Token
+
+When a token expires or is revoked, Home Assistant prompts you to re-authenticate
+in **Settings > Devices & services**. Open the AMPECO EV Charger authentication
+prompt and enter the new token without the `Bearer ` prefix.
+
+To replace a token before it expires, open the integration entry's menu and select
+**Reconfigure**. Enter the new token and submit.
+
+The integration checks that the new token can access the existing chargepoint and
+EVSE, saves it on the same entry, and reloads the integration. Your charger,
+entities, and device references are preserved. Invalid tokens and connection
+failures leave the saved configuration unchanged. Repeat for each configured
+charger that uses the old token.
+
 ## Advanced Features
 
 ### Adaptive Polling

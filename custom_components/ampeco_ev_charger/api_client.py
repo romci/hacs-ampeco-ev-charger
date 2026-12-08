@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .base_api_client import BaseApiClient
-from .exceptions import ConnectionError, AlreadyChargingError
+from .exceptions import AuthenticationError, ConnectionError, AlreadyChargingError
 
 _LOGGER = logging.getLogger(__name__)
 # Uncomment this line to enable debug logging for this integration
@@ -71,6 +71,8 @@ class EVChargerApiClient(BaseApiClient):
                 _LOGGER.debug("No session found in charge point info")
                 self._active_session_id = None
                 return {}
+        except AuthenticationError:
+            raise
         except Exception as err:
             _LOGGER.error("Failed to get session from charge point info: %s", str(err))
             self._active_session_id = None

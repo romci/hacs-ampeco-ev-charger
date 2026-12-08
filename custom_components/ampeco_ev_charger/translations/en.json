@@ -15,16 +15,33 @@
                 "data": {
                     "chargepoint_id": "Chargepoint"
                 }
+            },
+            "reauth_confirm": {
+                "title": "Re-authenticate AMPECO EV Charger",
+                "description": "Your authentication token is no longer valid. Enter a new token without the Bearer prefix. The token must provide access to your existing charger.",
+                "data": {
+                    "auth_token": "Authentication Token"
+                }
+            },
+            "reconfigure": {
+                "title": "Replace authentication token",
+                "description": "Enter a new token without the Bearer prefix. Your API host and charger will stay the same.",
+                "data": {
+                    "auth_token": "Authentication Token"
+                }
             }
         },
         "error": {
             "cannot_connect": "Failed to connect",
             "invalid_auth": "Invalid authentication",
             "no_chargepoints": "No chargepoints found",
-            "unknown": "Unexpected error"
+            "unknown": "Unexpected error",
+            "charger_mismatch": "This token does not provide access to the configured chargepoint and EVSE."
         },
         "abort": {
-            "already_configured": "Device is already configured"
+            "already_configured": "Device is already configured",
+            "reauth_successful": "Authentication token updated successfully.",
+            "reconfigure_successful": "Authentication token updated successfully."
         }
     }
 }

@@ -1,0 +1,2 @@
+# Includes Home Assistant 2025.3.3; requires Python 3.13.
+pytest-homeassistant-custom-component==0.13.224

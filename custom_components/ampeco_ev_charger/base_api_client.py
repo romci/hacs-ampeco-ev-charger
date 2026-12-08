@@ -74,7 +74,7 @@ class BaseApiClient(ABC):
                 self._logger.debug("Response data: %s", data)
                 return data
 
-        except AlreadyChargingError:
+        except (AlreadyChargingError, AuthenticationError):
             # Re-raise without wrapping in ConnectionError
             raise
         except Exception as err:

@@ -1,23 +1,25 @@
 """Global fixtures for AMPECO EV Charger integration tests."""
+
 from unittest.mock import patch
+
 import pytest
 
-from homeassistant.const import CONF_HOST
-from custom_components.ev_charger.const import (
-    DOMAIN,
-    CONF_CHARGEPOINT_ID,
-    CONF_AUTH_TOKEN,
-    CONF_EVSE_ID,
+from custom_components.ampeco_ev_charger.const import (
     CONF_API_HOST,
+    CONF_AUTH_TOKEN,
+    CONF_CHARGEPOINT_ID,
+    CONF_EVSE_ID,
 )
+
 
 @pytest.fixture
 def mock_setup_entry() -> None:
     """Override async_setup_entry."""
     with patch(
-        "custom_components.ev_charger.async_setup_entry", return_value=True
+        "custom_components.ampeco_ev_charger.async_setup_entry", return_value=True
     ) as mock_setup_entry:
         yield mock_setup_entry
+
 
 @pytest.fixture
 def mock_config_entry_data():
@@ -28,6 +30,7 @@ def mock_config_entry_data():
         CONF_AUTH_TOKEN: "test_auth_token",
         CONF_EVSE_ID: "test_evse_id",
     }
+
 
 @pytest.fixture
 def mock_charger_status_response():
@@ -54,13 +57,14 @@ def mock_charger_status_response():
                             "name": "Type 2",
                             "icon": "type2",
                             "format": "cable",
-                            "status": "available"
+                            "status": "available",
                         }
-                    ]
+                    ],
                 }
-            ]
+            ],
         }
     }
+
 
 @pytest.fixture
 def mock_active_session_response():
@@ -74,6 +78,11 @@ def mock_active_session_response():
             "power": 11.0,
             "status": "active",
             "chargingState": "charging",
-            "evseId": "test_evse_id"
+            "evseId": "test_evse_id",
         }
-    } 
+    }
+
+
+@pytest.fixture(autouse=True)
+def enable_integration(enable_custom_integrations):
+    """Allow loading this custom integration in Home Assistant."""

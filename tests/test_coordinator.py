@@ -1,4 +1,5 @@
 """Tests for AMPECO EV Charger coordinator."""
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,7 +10,9 @@ from custom_components.ampeco_ev_charger.const import (
     DEFAULT_MAX_CURRENT_A,
     DEFAULT_MIN_CHARGING_CURRENT,
 )
-from custom_components.ampeco_ev_charger.coordinator import EVChargerDataUpdateCoordinator
+from custom_components.ampeco_ev_charger.coordinator import (
+    EVChargerDataUpdateCoordinator,
+)
 
 
 @pytest.fixture
@@ -153,3 +156,33 @@ async def test_set_max_current_rejects_out_of_range(coordinator):
         await coordinator.set_max_current(40)
 
     coordinator.api_client.set_max_current.assert_not_awaited()
+
+
+async def test_active_session_auth_failure_starts_coordinator_refresh(coordinator):
+    """Background auth failure reaches the coordinator without self-cancellation."""
+    from custom_components.ampeco_ev_charger.exceptions import AuthenticationError
+
+    coordinator.api_client.get_active_session.side_effect = AuthenticationError
+    coordinator._start_active_session_polling()
+    task = coordinator._active_session_task
+    await task
+
+    coordinator.async_refresh.assert_awaited_once()
+    assert not task.cancelled()
+    assert not coordinator._active_session_running
+    assert coordinator._active_session_task is None
+
+
+async def test_shutdown_cancels_active_session_polling(coordinator):
+    """Reloading must stop polling with the old token."""
+    import asyncio
+
+    task = asyncio.create_task(asyncio.sleep(3600))
+    coordinator._active_session_running = True
+    coordinator._active_session_task = task
+    await coordinator.async_shutdown()
+    await asyncio.gather(task, return_exceptions=True)
+
+    assert task.cancelled()
+    assert not coordinator._active_session_running
+    assert coordinator._active_session_task is None

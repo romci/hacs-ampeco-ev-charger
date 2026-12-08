@@ -48,11 +48,11 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=DOMAIN,
             update_interval=self.polling_strategy.update_interval,
         )
 
-        self.config_entry = config_entry
         self.api_client = self._create_client(hass, config_entry)
 
         # Initialize variables for active session polling
@@ -61,6 +61,11 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
         self._active_session_running = False
         self._set_max_current_lock = asyncio.Lock()
         self._last_set_max_current_at: float | None = None
+
+    async def async_shutdown(self) -> None:
+        """Stop active-session polling when this entry is unloaded or reloaded."""
+        self._stop_active_session_polling()
+        await super().async_shutdown()
 
     def _create_client(self, hass: HomeAssistant, config_entry) -> EVChargerApiClient:
         """Create API client instance."""
@@ -113,6 +118,7 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
 
         except AuthenticationError as err:
             _LOGGER.error("Authentication failed: %s", str(err))
+            self._stop_active_session_polling()
             raise ConfigEntryAuthFailed from err
         except Exception as err:
             _LOGGER.error("Update failed: %s", str(err))
@@ -251,7 +257,9 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
         """Stop the active session polling loop."""
         if self._active_session_running and self._active_session_task:
             _LOGGER.debug("Stopping active session polling loop")
-            self._active_session_task.cancel()
+            if self._active_session_task is not asyncio.current_task():
+                self._active_session_task.cancel()
+            self._active_session_task = None
             self._active_session_running = False
 
     async def _active_session_loop(self) -> None:
@@ -289,7 +297,9 @@ class EVChargerDataUpdateCoordinator(DataUpdateCoordinator):
                     "Authentication failed during active session polling: %s", str(err)
                 )
                 self._stop_active_session_polling()
-                raise ConfigEntryAuthFailed from err
+                # Let the coordinator handle the auth failure and start reauth.
+                await self.async_refresh()
+                break
             except Exception as err:
                 _LOGGER.error("Error during active session polling: %s", str(err))
                 await self.polling_strategy.handle_error(err)
